@@ -63,7 +63,37 @@ the exporter in non-public networks.
 | `MAILCOW_EXPORTER_LISTEN`                             | `--listen`                                      | `":9099"`     | The hostname and port to listen on                                                           |
 | `MAILCOW_EXPORTER_SECURITY_TOKEN`                     | `--security-token`                              | `--api-key`   | Token that must be provided through the `?token=...` URL parameter in order to fetch metrics |
 | `MAILCOW_EXPORTER_SECURITY_DISABLE_ACCESS_PROTECTION` | `--security-insecure-disable-access-protection` | `"0"`         | Disables authentication                                                                      |
-| `MAILCOW_EXPORTER_ACTIVE_PROVIDERS`                   | `--providers`                                   | All providers | Allows enabling only a subset of metrics providers. May be useful for large installations    |
+| `MAILCOW_EXPORTER_ACTIVE_PROVIDERS`                   | `--providers`                                   | Default providers | Allows enabling only a subset of metrics providers. `MailTraffic` is opt-in                  |
+| `MAILCOW_EXPORTER_MAIL_TRAFFIC_STATE_FILE`            | `--mail-traffic-state-file`                     | [required with MailTraffic] | Persistent JSON state file for SMTP traffic counters                              |
+
+### SMTP traffic (opt-in)
+
+Enable `MailTraffic` and configure a persistent state file:
+
+```bash
+./mailcow-exporter \
+  --host=mail.myserver.com \
+  --api-key=YOUR-APIKEY-HERE \
+  --providers=MailTraffic,ApiMeta \
+  --mail-traffic-state-file=/var/lib/mailcow-exporter/mail-traffic.json
+```
+
+The provider reads `/api/v1/get/logs/postfix` and exports cumulative counters:
+
+```text
+mailcow_smtp_messages_total{host="mail.myserver.com",direction="incoming"} 123
+mailcow_smtp_messages_total{host="mail.myserver.com",direction="outgoing"} 45
+```
+
+`incoming` represents unauthenticated `postfix/smtpd` submissions; `outgoing` represents authenticated or SMTPS submissions. The JSON state file must be on persistent storage, and only one exporter instance should write to it.
+
+Initial limitations:
+
+- Deferred/retry handling is not fully supported; retries can be double-counted or missed.
+- The API returns a bounded newest log window (1000 entries by default), so downtime, high volume, or log rotation can miss messages.
+- Direction inference relies on Postfix submission metadata; unrecognized variants are skipped.
+- The initial state format retains all seen event keys and does not compact them.
+
 ## Example metrics
 
 ```

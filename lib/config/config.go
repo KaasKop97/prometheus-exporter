@@ -20,6 +20,7 @@ const (
 	SecurityToken                           ConfigKey = "securityToken"
 	SecurityInsecureDisableAccessProtection ConfigKey = "securityInsecureDisableAccessProtection"
 	Providers                               ConfigKey = "providers"
+	MailTrafficStateFile                    ConfigKey = "mailTrafficStateFile"
 )
 
 type Config map[ConfigKey]string
@@ -72,8 +73,13 @@ var (
 		Providers: {
 			EnvVar:  "MAILCOW_EXPORTER_ACTIVE_PROVIDERS",
 			CliFlag: "providers",
-			Default: strings.Join(provider.ProviderNames(), ","),
-			Help:    "Comma separated list of active providers. By default, all providers are active",
+			Default: strings.Join(provider.DefaultProviderNames(), ","),
+			Help:    "Comma separated list of active providers. Default providers are active; MailTraffic is opt-in",
+		},
+		MailTrafficStateFile: {
+			EnvVar:  "MAILCOW_EXPORTER_MAIL_TRAFFIC_STATE_FILE",
+			CliFlag: "mail-traffic-state-file",
+			Help:    "Path to the persistent state file used by the MailTraffic provider. Required when MailTraffic is enabled",
 		},
 	}
 )

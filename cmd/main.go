@@ -76,7 +76,10 @@ func collectMetrics(ctx context.Context, providers []provider.Provider, conf con
 func main() {
 	conf, confSource, confItems := config.GetConfig()
 	securityProvider := security.GetSecurityProvider(conf)
-	providers, err := provider.GetProviders(strings.Split(conf[config.Providers], ","))
+	providers, err := provider.GetProviders(
+		strings.Split(conf[config.Providers], ","),
+		provider.Options{MailTrafficStateFile: conf[config.MailTrafficStateFile]},
+	)
 	if err != nil {
 		log.Fatalf("Error while initializing providers: %s", err.Error())
 	}
