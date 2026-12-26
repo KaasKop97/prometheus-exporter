@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/mailcow/prometheus-exporter/lib/mailcowApi"
@@ -13,7 +14,7 @@ func (self ApiMeta) Name() string {
 	return "ApiMeta"
 }
 
-func (self ApiMeta) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
+func (self ApiMeta) Provide(_ context.Context, api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
 	responseTime := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name:        "mailcow_api_response_time",
 		Help:        "Response time of the API in milliseconds (1/1000s of a second)",

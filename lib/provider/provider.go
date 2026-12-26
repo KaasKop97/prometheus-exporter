@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/mailcow/prometheus-exporter/lib/mailcowApi"
@@ -9,12 +10,18 @@ import (
 
 // A Provider is the common abstraction over collection of metrics in this
 // exporter. It can provide one or more prometheus collectors (e.g. gauges,
-// histograms, ...) that are updated every time the `Update` method is called.
-// Be sure to keep a copy of the collectors returned by `GetCollectors`
-// in your provider in order to update that same instance.
+// histograms, ...) that are updated every time Provide is called.
+//
+// Provide must return collectors only after successful collection. The
+// context is canceled when the Prometheus scrape that triggered collection
+// is canceled.
 type Provider interface {
 	Name() string
-	Provide(mailcowApi.MailcowApiClient) ([]prometheus.Collector, error)
+	Provide(ctx context.Context, api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error)
+}
+
+func unavailableResponseError(resource string) error {
+	return fmt.Errorf("%s is unavailable", resource)
 }
 
 func AllProviders() []Provider {

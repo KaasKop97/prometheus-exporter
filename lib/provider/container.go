@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"time"
 
 	"github.com/mailcow/prometheus-exporter/lib/mailcowApi"
@@ -21,7 +22,7 @@ func (container Container) Name() string {
 	return "Container"
 }
 
-func (container Container) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
+func (container Container) Provide(ctx context.Context, api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
 	startTime := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name:        "mailcow_container_start",
 		Help:        "Unix timestamp of the container start",
@@ -35,9 +36,12 @@ func (container Container) Provide(api mailcowApi.MailcowApiClient) ([]prometheu
 	collectors := []prometheus.Collector{running, startTime}
 
 	body := make(map[string]containerItem)
-	err := api.Get("api/v1/get/status/containers", &body)
+	err := api.Get(ctx, "api/v1/get/status/containers", &body)
 	if err != nil {
-		return collectors, err
+		return nil, err
+	}
+	if body == nil {
+		return nil, unavailableResponseError("container status")
 	}
 
 	for _, item := range body {
@@ -48,7 +52,7 @@ func (container Container) Provide(api mailcowApi.MailcowApiClient) ([]prometheu
 
 		t, err := time.Parse(time.RFC3339Nano, item.StartedAt)
 		if err != nil {
-			return []prometheus.Collector{}, err
+			return nil, err
 		}
 
 		running.WithLabelValues(item.Container, item.Image).Set(isRunning)

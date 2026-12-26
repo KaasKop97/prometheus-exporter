@@ -1,13 +1,18 @@
 package mailcowApi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"log"
 	"net/http"
 	"time"
 )
+
+// DefaultHTTPTimeout bounds each mailcow API request, including reading its
+// response body. The scrape request context can cancel it earlier.
+const DefaultHTTPTimeout = 10 * time.Second
 
 type FloatStat struct {
 	StatusCode int
@@ -23,6 +28,7 @@ type MailcowApiClient struct {
 	Scheme        string
 	Host          string
 	ApiKey        string
+	HTTPClient    *http.Client
 	ResponseTimes map[string]FloatStat
 	ResponseSizes map[string]FloatStat
 	Success       map[string]BoolStat
@@ -33,6 +39,7 @@ func NewMailcowApiClient(scheme string, host string, apiKey string) MailcowApiCl
 		Scheme:        scheme,
 		Host:          host,
 		ApiKey:        apiKey,
+		HTTPClient:    &http.Client{Timeout: DefaultHTTPTimeout},
 		ResponseSizes: map[string]FloatStat{},
 		ResponseTimes: map[string]FloatStat{},
 		Success:       map[string]BoolStat{},
@@ -41,32 +48,40 @@ func NewMailcowApiClient(scheme string, host string, apiKey string) MailcowApiCl
 
 // Given an endpoint, this method will do the HTTP request
 // with the correct authentication and unserialize the JSON
-// response into a given target reference.
-func (api MailcowApiClient) Get(endpoint string, target interface{}) error {
+// response into a given target reference. The supplied context controls
+// cancellation of the request and response body read.
+func (api MailcowApiClient) Get(ctx context.Context, endpoint string, target interface{}) error {
 	url := fmt.Sprintf("%s://%s/%s", api.Scheme, api.Host, endpoint)
 	log.Print(url)
 
-	request, err := http.NewRequest("GET", url, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		api.Success[endpoint] = BoolStat{Value: false}
 		return fmt.Errorf(
-			"Could not prepare API request to `%s`: %#v",
+			"Could not prepare API request to `%s`: %w",
 			endpoint,
-			err.Error(),
+			err,
 		)
 	}
 
 	request.Header.Add("X-Api-Key", api.ApiKey)
+	client := api.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: DefaultHTTPTimeout}
+	}
 	start := time.Now()
 
 	// API Request
-	response, err := (&http.Client{}).Do(request)
+	response, err := client.Do(request)
 	if err != nil {
+		if response != nil && response.Body != nil {
+			response.Body.Close()
+		}
 		api.Success[endpoint] = BoolStat{Value: false}
 		return fmt.Errorf(
-			"could not execute API request to `%s`: %#v",
+			"could not execute API request to `%s`: %w",
 			endpoint,
-			err.Error(),
+			err,
 		)
 	}
 
@@ -77,13 +92,13 @@ func (api MailcowApiClient) Get(endpoint string, target interface{}) error {
 	}
 
 	defer response.Body.Close()
-	body, err := ioutil.ReadAll(response.Body)
+	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		api.Success[endpoint] = BoolStat{Value: false}
 		return fmt.Errorf(
-			"Could not read API response body from endpoint `%s`: \n%s",
+			"Could not read API response body from endpoint `%s`: \n%w",
 			endpoint,
-			err.Error(),
+			err,
 		)
 	}
 
@@ -92,7 +107,7 @@ func (api MailcowApiClient) Get(endpoint string, target interface{}) error {
 		Value:      float64(len(body)),
 	}
 
-	if response.StatusCode != 200 {
+	if response.StatusCode != http.StatusOK {
 		api.Success[endpoint] = BoolStat{Value: false}
 		return fmt.Errorf(
 			"Received %d response from endpoint `%s`: \n\nResponse body received: \n%s",
@@ -106,9 +121,9 @@ func (api MailcowApiClient) Get(endpoint string, target interface{}) error {
 	if err != nil {
 		api.Success[endpoint] = BoolStat{Value: false}
 		return fmt.Errorf(
-			"Could not parse JSON response from endpoint `%s`: \n%s \n\nResponse body received: \n%s",
+			"Could not parse JSON response from endpoint `%s`: %w \n\nResponse body received: \n%s",
 			endpoint,
-			err.Error(),
+			err,
 			body,
 		)
 	}

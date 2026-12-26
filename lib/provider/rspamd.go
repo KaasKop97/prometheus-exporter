@@ -1,6 +1,10 @@
 package provider
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+
 	"github.com/mailcow/prometheus-exporter/lib/mailcowApi"
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -114,9 +118,21 @@ func (rspamd Rspamd) extractChunks(host string, stats RspamdResponse) prometheus
 	return gauge
 }
 
-func (rspamd Rspamd) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
+func (rspamd Rspamd) Provide(ctx context.Context, api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
+	var raw json.RawMessage
+	if err := api.Get(ctx, "api/v1/get/logs/rspamd-stats", &raw); err != nil {
+		return nil, err
+	}
+
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("{}")) || bytes.Equal(trimmed, []byte("null")) {
+		return nil, unavailableResponseError("Rspamd statistics")
+	}
+
 	body := RspamdResponse{}
-	err := api.Get("api/v1/get/logs/rspamd-stats", &body)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return nil, err
+	}
 
 	collectors := []prometheus.Collector{
 		rspamd.simpleGauge(api.Host, "mailcow_rspamd_scanned", body.Scanned),
@@ -132,5 +148,5 @@ func (rspamd Rspamd) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Coll
 		rspamd.extractFuzzyHashes(api.Host, body),
 	}
 
-	return collectors, err
+	return collectors, nil
 }

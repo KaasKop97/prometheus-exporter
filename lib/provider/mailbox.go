@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/mailcow/prometheus-exporter/lib/mailcowApi"
@@ -33,7 +34,7 @@ func mailboxGauge(name string, description string, host string) prometheus.Gauge
 	}, []string{"mailbox"})
 }
 
-func (mailbox Mailbox) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
+func (mailbox Mailbox) Provide(ctx context.Context, api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
 	lastLogin := mailboxGauge("mailcow_mailbox_last_login", "Timestamp of the last IMAP login for this mailbox", api.Host)
 	quotaAllowed := mailboxGauge("mailcow_mailbox_quota_allowed", "Quota maximum for the mailbox in bytes", api.Host)
 	quotaUsed := mailboxGauge("mailcow_mailbox_quota_used", "Current syze of the mailbox in bytes", api.Host)
@@ -41,30 +42,33 @@ func (mailbox Mailbox) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Co
 	collectors := []prometheus.Collector{lastLogin, quotaAllowed, quotaUsed, messages}
 
 	body := make([]mailboxItem, 0)
-	err := api.Get("api/v1/get/mailbox/reduced", &body)
+	err := api.Get(ctx, "api/v1/get/mailbox/reduced", &body)
 	if err != nil {
-		return collectors, err
+		return nil, err
+	}
+	if body == nil {
+		return nil, unavailableResponseError("mailboxes")
 	}
 
 	for _, m := range body {
 		valueLastImapLogin, err := m.LastImapLogin.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueQuota, err := m.Quota.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueQuotaUsed, err := m.QuotaUsed.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueMessages, err := m.Messages.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		lastLogin.WithLabelValues(m.Username).Set(valueLastImapLogin)

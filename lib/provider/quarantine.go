@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"time"
 
 	"github.com/mailcow/prometheus-exporter/lib/mailcowApi"
@@ -24,7 +25,7 @@ func (Quarantine) Name() string {
 	return "Quarantine"
 }
 
-func (quarantine Quarantine) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
+func (quarantine Quarantine) Provide(ctx context.Context, api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
 	countGauge := *prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name:        "mailcow_quarantine_count",
 		Help:        "Number of mails currently in quarantine",
@@ -58,9 +59,12 @@ func (quarantine Quarantine) Provide(api mailcowApi.MailcowApiClient) ([]prometh
 	}
 
 	body := make([]quarantineItem, 0)
-	err := api.Get("api/v1/get/quarantine/all", &body)
+	err := api.Get(ctx, "api/v1/get/quarantine/all", &body)
 	if err != nil {
-		return collectors, err
+		return nil, err
+	}
+	if body == nil {
+		return nil, unavailableResponseError("quarantine")
 	}
 
 	virus := make(map[string]int)

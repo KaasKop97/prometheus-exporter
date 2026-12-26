@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"log"
@@ -15,7 +16,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-func collectMetrics(providers []provider.Provider, conf config.Config) *prometheus.Registry {
+func collectMetrics(ctx context.Context, providers []provider.Provider, conf config.Config) *prometheus.Registry {
 	apiClient := mailcowApi.NewMailcowApiClient(
 		conf[config.Scheme],
 		conf[config.Host],
@@ -31,20 +32,28 @@ func collectMetrics(providers []provider.Provider, conf config.Config) *promethe
 	registry.Register(success)
 
 	for _, p := range providers {
-		providerSuccess := true
-		collectors, err := p.Provide(apiClient)
+		if err := ctx.Err(); err != nil {
+			log.Printf("Metric collection canceled: %s", err)
+			break
+		}
+
+		providerName := fmt.Sprintf("%T", p)
+		collectors, err := p.Provide(ctx, apiClient)
 		if err != nil {
-			providerSuccess = false
 			log.Printf(
 				"Error while updating metrics of %T:\n%s",
 				p,
 				err.Error(),
 			)
+			// Do not export partial or zero-valued collectors after a failed
+			// collection. The provider success metric still reports the error.
+			success.WithLabelValues(providerName).Set(0.0)
+			continue
 		}
 
+		providerSuccess := true
 		for _, collector := range collectors {
-			err = registry.Register(collector)
-			if err != nil {
+			if err := registry.Register(collector); err != nil {
 				providerSuccess = false
 				log.Printf(
 					"Error while updating metrics of %T:\n%s",
@@ -55,9 +64,9 @@ func collectMetrics(providers []provider.Provider, conf config.Config) *promethe
 		}
 
 		if providerSuccess {
-			success.WithLabelValues(fmt.Sprintf("%T", p)).Set(1.0)
+			success.WithLabelValues(providerName).Set(1.0)
 		} else {
-			success.WithLabelValues(fmt.Sprintf("%T", p)).Set(0.0)
+			success.WithLabelValues(providerName).Set(0.0)
 		}
 	}
 
@@ -87,7 +96,7 @@ func main() {
 			response.Write([]byte(checkResult.ExternalMessage))
 			return
 		}
-		registry := collectMetrics(providers, conf)
+		registry := collectMetrics(request.Context(), providers, conf)
 
 		promhttp.HandlerFor(
 			registry,

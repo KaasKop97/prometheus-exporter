@@ -1,6 +1,8 @@
 package provider
 
 import (
+	"context"
+
 	"github.com/mailcow/prometheus-exporter/lib/mailcowApi"
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -19,7 +21,7 @@ func (Mailq) Name() string {
 	return "Mailq"
 }
 
-func (mailq Mailq) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
+func (mailq Mailq) Provide(ctx context.Context, api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
 	gauge := *prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name:        "mailcow_mailq",
 		Help:        "Length of the queue",
@@ -27,9 +29,12 @@ func (mailq Mailq) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Collec
 	}, []string{"queue", "sender"})
 
 	body := make([]queueResponseItem, 0)
-	err := api.Get("api/v1/get/mailq/all", &body)
+	err := api.Get(ctx, "api/v1/get/mailq/all", &body)
 	if err != nil {
-		return []prometheus.Collector{gauge}, err
+		return nil, err
+	}
+	if body == nil {
+		return nil, unavailableResponseError("mail queue")
 	}
 
 	for _, item := range body {

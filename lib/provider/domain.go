@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/mailcow/prometheus-exporter/lib/mailcowApi"
@@ -37,7 +38,7 @@ func domainGauge(name string, description string, host string) prometheus.GaugeV
 	}, []string{"domain"})
 }
 
-func (domain Domain) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
+func (domain Domain) Provide(ctx context.Context, api mailcowApi.MailcowApiClient) ([]prometheus.Collector, error) {
 	active := domainGauge("mailcow_domain_active", "Active flag for this domain", api.Host)
 	mailboxes := domainGauge("mailcow_domain_mailboxes", "Current mailboxes count for the domain", api.Host)
 	maxMailboxes := domainGauge("mailcow_domain_max_mailboxes", "Maximum amount of mailboxes for the domain", api.Host)
@@ -49,50 +50,53 @@ func (domain Domain) Provide(api mailcowApi.MailcowApiClient) ([]prometheus.Coll
 	collectors := []prometheus.Collector{active, mailboxes, maxMailboxes, aliases, maxAliases, quotaAllowed, quotaUsed, messages}
 
 	body := make([]domainItem, 0)
-	err := api.Get("api/v1/get/domain/all", &body)
+	err := api.Get(ctx, "api/v1/get/domain/all", &body)
 	if err != nil {
-		return collectors, err
+		return nil, err
+	}
+	if body == nil {
+		return nil, unavailableResponseError("domains")
 	}
 
 	for _, d := range body {
 		valueActive, err := d.Active.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueMailboxes, err := d.Mailboxes.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueMaxMailboxes, err := d.MaxMailboxes.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueAliases, err := d.Aliases.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueMaxAliases, err := d.MaxAliases.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueQuota, err := d.Quota.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueQuotaUsed, err := d.QuotaUsed.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		valueMessages, err := d.Messages.Float64()
 		if err != nil {
-			return collectors, err
+			return nil, err
 		}
 
 		active.WithLabelValues(d.Domain).Set(valueActive)
